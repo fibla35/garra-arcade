@@ -1,0 +1,6 @@
+{
+  "appId": "com.fibla35.garraarcade",
+  "appName": "Garra Arcade",
+  "webDir": "www",
+  "android": { "backgroundColor": "#120820" }
+}
