@@ -4074,7 +4074,20 @@ function bindSettings(box, redraw) {
     sty: k => { S.style = k; applySettings(); if (G.phase === 'battle') { SFX.stopMusic(); SFX.music(world().theme === 'gotico' ? 'gothic' : world().theme === 'ciborg' ? 'cyber' : 'battle'); } toast('🎶 Estilo: ' + MUSIC_STYLES.find(m => m[0] === k)[2] + (G.phase === 'battle' ? '' : ' · sonará en la próxima batalla'), '#c080ff'); save(); redraw(); },
   };
 }
-function settingsModal() { modal(`<div class="panelbg">${rotulo('ajustes', '<h2 class="ptitle">⚙️ Ajustes</h2>', 230)}${settingsHtml()}<button class="btn" data-a="x">LISTO</button></div>`, box => bindClicks(box, Object.assign(bindSettings(box, settingsModal), { x: () => { closeModal(); if (G.phase === 'menu') salonScreen(); } })), 'fancy'); }
+function settingsModal() { modal(`<div class="panelbg">${rotulo('ajustes', '<h2 class="ptitle">⚙️ Ajustes</h2>', 230)}${settingsHtml()}<button class="btn" data-a="x">LISTO</button><button class="btn gray" data-a="exit" style="margin-top:8px">🚪 Salir del juego</button></div>`, box => bindClicks(box, Object.assign(bindSettings(box, settingsModal), { x: () => { closeModal(); if (G.phase === 'menu') salonScreen(); }, exit: () => exitGame() })), 'fancy'); }
+// salir: guarda y cierra la app (en Android); en el navegador avisa de que ya se puede cerrar
+function exitGame() {
+  modal(`<h3>🚪 ¿Salir del juego?</h3><div class="muted">Tu partida y tu colección quedan guardadas.${G.run && (G.phase === 'battle' || G.phase === 'prep') ? ' Al volver empezarás el nivel ' + G.run.level + ' desde el principio.' : ''}</div><button class="btn" data-a="y">SALIR</button><button class="btn gray" data-a="n">VOLVER</button>`, box => bindClicks(box, {
+    y: () => {
+      save(); SFX.stopMusic();
+      const CapApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if (CapApp) { CapApp.exitApp(); return; }
+      try { window.close(); } catch (e) { }
+      modal(`<h3>💾 Partida guardada</h3><div class="muted">Ya puedes cerrar esta ventana. Cuando vuelvas, sigues donde lo dejaste.</div><button class="btn" data-a="n">SEGUIR JUGANDO</button>`, b2 => bindClicks(b2, { n: () => { closeModal(); if (G.phase === 'menu') salonScreen(); } }), 'fancy');
+    },
+    n: () => { if (G.paused) pauseMenu(); else closeModal(); },
+  }), 'fancy');
+}
 
 // ---------- AYUDAS DE CARTUCHOS / MEJORAS ----------
 const hasC = id => G.run && G.run.carts.includes(id);
@@ -5079,9 +5092,16 @@ function pauseMenu() {
     ${settingsHtml()}
     <div class="row" style="gap:8px;margin-top:10px"><button class="btn gray" data-a="help" style="flex:1;margin:0">❓ Cómo se juega</button><button class="btn gray" data-a="salon" style="flex:1;margin:0">🏠 Mi Salón</button></div>
     ${R ? `<div class="row" style="gap:8px;margin-top:8px"><button class="btn gray" data-a="restart" style="flex:1;margin:0">🔄 Reiniciar nivel</button><button class="btn gray" data-a="quit" style="flex:1;margin:0">🏳️ Abandonar</button></div>` : ''}
-    <button class="btn" data-a="x" style="margin-top:10px">▶ SEGUIR</button></div>`, box => bindClicks(box, Object.assign(bindSettings(box, pauseMenu), {
+    <button class="btn" data-a="x" style="margin-top:10px">▶ SEGUIR</button>
+    <button class="btn gray" data-a="exit" style="margin-top:8px">🚪 Salir del juego</button></div>`, box => bindClicks(box, Object.assign(bindSettings(box, pauseMenu), {
     help: () => helpModal(),
-    salon: () => { if (G.phase === 'battle') { toast('Termina la batalla antes de salir, o reinicia el nivel'); return; } closeModal(); save(); hideGameUI(); salonScreen(); },
+    salon: () => {
+      // en mitad de un nivel: la partida queda guardada al inicio del nivel (se retoma con «Continuar»)
+      const mid = G.run && (G.phase === 'battle' || G.phase === 'prep');
+      closeModal(); if (mid) { G.battle = null; G.machine = null; G.phase = 'menu'; SFX.stopMusic(); }
+      save(); hideGameUI(); salonScreen(); if (mid) toast('💾 Partida guardada: al continuar empiezas el nivel ' + G.run.level + ' desde el principio', '#30f0ff', 3200);
+    },
+    exit: () => exitGame(),
     restart: () => modal(`<h3>🔄 ¿Reiniciar el nivel?</h3><div class="muted">Vuelves al principio del nivel ${G.run.level} con el ejército, los tickets y la máquina que tenías al empezarlo. No gasta créditos.</div><button class="btn" data-a="y">REINICIAR</button><button class="btn gray" data-a="n">VOLVER</button>`, box => bindClicks(box, { y: () => { closeModal(); G.battle = null; G.phase = 'prep'; startLevelResume(); toast('🔄 Nivel reiniciado'); }, n: () => pauseMenu() }), 'fancy'),
     quit: () => modal(`<h3>🏳️ ¿Abandonar la partida?</h3><div class="muted">Se pierde la partida en curso (lo que hayas ganado para la colección, el oro y los trofeos se queda).</div><button class="btn" data-a="y">ABANDONAR</button><button class="btn gray" data-a="n">VOLVER</button>`, box => bindClicks(box, { y: () => { closeModal(); G.battle = null; G.run = null; G.machine = null; G.phase = 'menu'; save(); hideGameUI(); salonScreen(); }, n: () => pauseMenu() }), 'fancy'),
     x: closeModal,
@@ -5409,7 +5429,7 @@ function boot() {
       if (!$('modal').classList.contains('hide')) { closeModal(); return; }
       if ((G.phase === 'battle' || G.phase === 'prep') && G.run) { pauseMenu(); return; }
       if (G.phase === 'menu' && !G.inSalon && !$('screen').classList.contains('hide')) { salonScreen(); return; }
-      if (confirm('¿Salir de Garra Arcade?')) CapApp.exitApp();
+      exitGame();
     });
   } catch (e) { }
 }
