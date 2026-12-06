@@ -259,6 +259,7 @@ html,body{font-family:'Baloo 2',system-ui,sans-serif;font-weight:700}
   <div id="battleBtns" class="hide">
     <button id="bSyn" class="chip">✦ Sinergias</button>
     <button id="bBag" class="chip">🎒 Bolsa</button>
+    <button id="bZoom" class="chip" title="Vista">👀</button>
     <button id="bSpeed" class="chip">×1</button>
   </div>
   <button id="bFight" class="hide big-btn">¡A LUCHAR!</button>
@@ -2580,7 +2581,13 @@ class ClawMachine {
 }
 
 // ===================== BATALLA EN AVANCE HORIZONTAL =====================
-const BW = 540, BH = 528;
+let BW = 540, BH = 528;   // ancho/alto VISIBLE del mundo (cambia con el zoom)
+// zoom de la batalla: 1 = cerca, ~0.84 = normal, 0.72 = lejos. Se ve más campo y los que vienen por la espalda.
+let BZOOM = 0.88, BTOP = 0;
+const ZPIV = 405; // la franja de las figuras se queda a la misma altura; se abre por arriba y por abajo
+function setBattleZoom(z) { BZOOM = Math.max(0.66, Math.min(1, z)); BW = 540 / BZOOM; BTOP = -ZPIV * (1 - BZOOM) / BZOOM; BH = (528 - ZPIV * (1 - BZOOM)) / BZOOM; }
+function applyBattleZoom(ctx) { ctx.translate(0, ZPIV * (1 - BZOOM)); ctx.scale(BZOOM, BZOOM); }
+setBattleZoom(BZOOM);
 const GROUND_Y0 = 318, GROUND_DY = 165;   // franja de profundidad
 const DEPTH_PX = 150;                     // equivalencia de profundidad a píxeles para distancias
 
@@ -2664,7 +2671,7 @@ const BG = (() => {
   // repite la imagen en espejo; posiciones enteras, 2 px de solape y sin el borde de la imagen para que no se vean uniones
   function tileMirror(ctx, img, scroll, tw, y, th) {
     const k = Math.floor(scroll / tw), iw = img.width, ih = img.height, cut = 3;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       const idx = k + i, x = Math.round(idx * tw - scroll);
       if (x > BW || x + tw < 0) continue;
       const w = Math.ceil(tw) + 2;
@@ -2765,23 +2772,23 @@ const BG = (() => {
     ctx.restore();
   }
   function drawImg(ctx, w, camX, time, b) {
-    ctx.fillStyle = '#0a0612'; ctx.fillRect(0, 0, BW, BH);
-    const s = 300 / b.hz, tw = b.fw * s, th = b.fh * s;
-    tileMirror(ctx, b.far, camX * 0.22, tw, 0, th);
+    ctx.fillStyle = '#0a0612'; ctx.fillRect(0, BTOP, BW, BH - BTOP);
+    const s = 300 / b.hz, th0 = b.fh * s, th = th0 - BTOP, tw = b.fw * s * th / th0;
+    tileMirror(ctx, b.far, camX * 0.22, tw, BTOP, th);
     const gy = 286, gh = BH - gy, gs = gh / b.gh, gw = b.gw * gs;
     tileMirror(ctx, b.gr, camX, gw, gy, gh);
     const sg = ctx.createLinearGradient(0, gy - 6, 0, gy + 30);
     sg.addColorStop(0, 'rgba(0,0,0,.55)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = sg; ctx.fillRect(0, gy - 6, BW, 36);
     effects(ctx, w, camX, time);
-    weather(ctx, w, camX, time, api.storm);
+    ctx.save(); ctx.translate(0, BTOP); weather(ctx, w, camX, time, api.storm); ctx.restore();
   }
   function draw(ctx, w, camX, time) {
     const bi = BGI[w.bg || w.id];
     if (bi && ok(bi.far) && ok(bi.gr)) return drawImg(ctx, w, camX, time, bi);
     const L = layers(w);
     const sky = ctx.createLinearGradient(0, 0, 0, 330); sky.addColorStop(0, w.sky[0]); sky.addColorStop(1, w.sky[1]);
-    ctx.fillStyle = sky; ctx.fillRect(0, 0, BW, BH);
+    ctx.fillStyle = w.sky[0]; ctx.fillRect(0, BTOP, BW, -BTOP); ctx.fillStyle = sky; ctx.fillRect(0, 0, BW, BH);
     // luna
     ctx.save(); ctx.fillStyle = w.moon || '#f8f0d8'; ctx.shadowColor = w.moon || '#f8f0d8'; ctx.shadowBlur = 40;
     ctx.beginPath(); ctx.arc(330, 120, 42, 0, 7); ctx.fill(); ctx.restore();
@@ -2984,9 +2991,10 @@ class Battle {
       this.armyX += 105 * dt * (this.rule('pantano') ? 0.75 : 1);
     }
     // cámara
-    let target = this.armyX - 170;
+    // el ejército un poco más al centro: así se ve lo que viene por la espalda
+    let target = this.armyX - BW * 0.38;
     const front = heroes.length ? Math.max(...heroes.map(h => h.x)) : this.armyX;
-    target = Math.max(target, front - 330);
+    target = Math.max(target, front - BW * 0.66);
     this.camX += (target - this.camX) * Math.min(1, dt * 3);
 
     // apagones (Neo-Ciudad)
@@ -3386,7 +3394,7 @@ class Battle {
     }
   }
 
-  coinRain(n) { for (let i = 0; i < n; i++) this.coins.push({ x: Math.random() * BW, y: -20 - Math.random() * 180, vy: 220 + Math.random() * 180, vx: (Math.random() - 0.5) * 50, r: Math.random() * 6, life: 2.2 }); }
+  coinRain(n) { for (let i = 0; i < n; i++) this.coins.push({ x: Math.random() * 540, y: -20 - Math.random() * 180, vy: 220 + Math.random() * 180, vx: (Math.random() - 0.5) * 50, r: Math.random() * 6, life: 2.2 }); }
   coinStep(dt) { this.coins.forEach(c => { c.y += c.vy * dt; c.x += c.vx * dt; c.r += dt * 6; c.life -= dt; }); this.coins = this.coins.filter(c => c.life > 0 && c.y < BH + 30); }
 
   reviveOne() {
@@ -3472,7 +3480,7 @@ class Battle {
     if (this.done) return;
     this.done = true; this.result = { win, reason, kills: this.kills, fallen: this.fallenCount };
     if (win && ART.uiImg('rotulo', 'victoria')) this.banner = { text: '¡VICTORIA!', sub: '', t: 0, img: 'victoria', imgSub: '' };
-    if (win) { for (let i = 0; i < 70; i++) this.confetti.push({ x: Math.random() * BW, y: -20 - Math.random() * 200, vx: (Math.random() - 0.5) * 60, vy: 120 + Math.random() * 160, r: Math.random() * 6, c: ['#ffd040', '#ff40c0', '#30f0ff', '#60ff90'][i % 4] }); this.heroes().forEach(h => { h.hop = 0; h.hopping = true; }); }
+    if (win) { for (let i = 0; i < 70; i++) this.confetti.push({ x: Math.random() * 540, y: -20 - Math.random() * 200, vx: (Math.random() - 0.5) * 60, vy: 120 + Math.random() * 160, r: Math.random() * 6, c: ['#ffd040', '#ff40c0', '#30f0ff', '#60ff90'][i % 4] }); this.heroes().forEach(h => { h.hop = 0; h.hopping = true; }); }
     this.hooks.onEnd(this.result);
   }
 
@@ -3483,7 +3491,12 @@ class Battle {
   draw(ctx) {
     ctx.save();
     if (this.shakeT > 0) { ctx.translate((Math.random() - 0.5) * 8 * this.shakeT, (Math.random() - 0.5) * 6 * this.shakeT); }
+    ctx.save(); applyBattleZoom(ctx);
     this.drawInner(ctx);
+    ctx.restore();
+    // carteles, reloj, destellos: a tamaño de pantalla (no se encogen con el zoom)
+    const bw = BW, bh = BH; BW = 540; BH = 528;
+    try { this.drawOverlay(ctx); } finally { BW = bw; BH = bh; }
     ctx.restore();
   }
   drawGoal(ctx, fx) {
@@ -3612,9 +3625,11 @@ class Battle {
     this.nums.forEach(n => {
       const x = this.sx(n.x), y = GROUND_Y0 + n.d * GROUND_DY + n.y;
       ctx.save(); ctx.globalAlpha = Math.min(1, (0.9 - n.t) * 3);
-      ctx.font = `900 ${n.big ? 19 : 14}px sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#1a0010'; ctx.strokeText(n.text, x, y); ctx.fillStyle = n.col; ctx.fillText(n.text, x, y);
+      ctx.font = `900 ${Math.round((n.big ? 19 : 14) / Math.sqrt(BZOOM))}px sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#1a0010'; ctx.strokeText(n.text, x, y); ctx.fillStyle = n.col; ctx.fillText(n.text, x, y);
       ctx.restore();
     });
+  }
+  drawOverlay(ctx) {
     // confeti
     this.confetti.forEach(c => { c.y += c.vy * 0.016; c.x += c.vx * 0.016; c.r += 0.15; ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.r); ctx.fillStyle = c.c; ctx.fillRect(-4, -2, 8, 4); ctx.restore(); });
     const coinIm = ART.uiImg('piece', 'moneda');
@@ -4034,14 +4049,19 @@ function load() {
   if (G.run) { [...G.run.vitrina, ...G.run.caja].forEach(u => { UID = Math.max(UID, u.uid + 1); }); }
   applySettings();
 }
-function settings() { const S = G.meta.settings; if (S.music === undefined) { S.music = S.sound !== false; S.sfx = S.sound !== false; S.vib = true; S.mvol = 1; S.svol = 1; S.style = 'dnb'; } if (!S.musV2) { S.musV2 = 1; S.style = 'dnb'; } return S; }
-function applySettings() { const S = settings(); SFX.enabled = S.sfx; SFX.musicOn = S.music; SFX.musicVol = S.mvol; SFX.sfxVol = S.svol; SFX.style = S.style; }
+function settings() { const S = G.meta.settings; if (S.music === undefined) { S.music = S.sound !== false; S.sfx = S.sound !== false; S.vib = true; S.mvol = 1; S.svol = 1; S.style = 'dnb'; } if (!S.musV2) { S.musV2 = 1; S.style = 'dnb'; } if (S.zoom === undefined) S.zoom = 0.88; return S; }
+function applySettings() { const S = settings(); setBattleZoom(S.zoom); SFX.enabled = S.sfx; SFX.musicOn = S.music; SFX.musicVol = S.mvol; SFX.sfxVol = S.svol; SFX.style = S.style; }
+const ZOOMS = [[1, '🔎', 'Cerca'], [0.88, '👀', 'Normal'], [0.76, '🔭', 'Lejos']];
+function cycleZoom() { const S = settings(), i = ZOOMS.findIndex(z => Math.abs(z[0] - S.zoom) < 0.01); const n = ZOOMS[(i + 1) % ZOOMS.length]; S.zoom = n[0]; applySettings(); save(); zoomChip(); toast(n[1] + ' Vista: ' + n[2], '#30f0ff', 900); }
+function zoomChip() { const z = ZOOMS.find(z => Math.abs(z[0] - settings().zoom) < 0.01); if ($('bZoom')) $('bZoom').textContent = (z ? z[1] : '🔍'); }
 const MUSIC_STYLES = [['dnb', '🥁', 'Drum & Bass'], ['rock', '🤘', 'Rock'], ['retro', '🌆', 'Retro 80'], ['arcade', '🕹️', 'Recreativa'], ['epic', '⚔️', 'Épica'], ['original', '🎼', 'Por mundo'], ['mix', '🔀', 'Aleatorio']];
 function settingsHtml() {
   const S = settings();
   const sw = (k, ico, label) => `<div class="setrow" data-a="tg" data-v="${k}"><span>${ico} ${label}</span><span class="sw ${S[k] ? 'on' : ''}"><i></i></span></div>`;
   const sl = (k, label) => `<div class="setrow"><span>${label}</span><input type="range" min="0" max="100" value="${Math.round(S[k] * 100)}" data-sl="${k}"></div>`;
   return `<div class="setgroup">${sw('music', '🎵', 'Música')}${sl('mvol', 'Volumen de música')}${sw('sfx', '🔊', 'Efectos')}${sl('svol', 'Volumen de efectos')}${sw('vib', '📳', 'Vibración')}</div>
+    <div class="settitle">🔍 Vista de la batalla</div>
+    <div class="stylegrid">${ZOOMS.map(([z, ico, n]) => `<button class="stylebtn ${Math.abs(S.zoom - z) < 0.01 ? 'sel' : ''}" data-a="zoom" data-v="${z}"><b>${ico}</b>${n}</button>`).join('')}</div>
     <div class="settitle">🎶 Estilo de música de batalla</div>
     <div class="stylegrid">${MUSIC_STYLES.map(([k, ico, n]) => { const ok = SFX.hasStyle(k); return `<button class="stylebtn ${S.style === k ? 'sel' : ''}" data-a="sty" data-v="${k}" ${ok ? '' : 'disabled'}><b>${ico}</b>${n}${ok ? '' : '<small>pronto</small>'}</button>`; }).join('')}</div>`;
 }
@@ -4050,6 +4070,7 @@ function bindSettings(box, redraw) {
   box.querySelectorAll('[data-sl]').forEach(el => el.oninput = () => { S[el.dataset.sl] = el.value / 100; applySettings(); save(); });
   return {
     tg: k => { S[k] = !S[k]; applySettings(); if (k === 'music' && S.music) SFX.music(G.phase === 'battle' ? 'battle' : G.phase === 'prep' ? 'prep' : 'menu'); if (k === 'sfx' && S.sfx) SFX.click(); save(); redraw(); },
+    zoom: v => { S.zoom = +v; applySettings(); zoomChip(); save(); redraw(); },
     sty: k => { S.style = k; applySettings(); if (G.phase === 'battle') { SFX.stopMusic(); SFX.music(world().theme === 'gotico' ? 'gothic' : world().theme === 'ciborg' ? 'cyber' : 'battle'); } toast('🎶 Estilo: ' + MUSIC_STYLES.find(m => m[0] === k)[2] + (G.phase === 'battle' ? '' : ' · sonará en la próxima batalla'), '#c080ff'); save(); redraw(); },
   };
 }
@@ -5283,6 +5304,14 @@ function setupInput() {
   };
   $('bSyn').onclick = () => { SFX.click(); synergyPanel(); };
   $('bBag').onclick = () => { SFX.click(); bagPanel(); };
+  $('bZoom').onclick = () => { cycleZoom(); SFX.click(); }; zoomChip();
+  // pellizco con dos dedos sobre la batalla: acercar / alejar
+  { let pd = 0, pz = 0; const cv = G.cv || document.querySelector('canvas');
+    const dist = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    const inBattle = e => { const r = cv.getBoundingClientRect(); return (e.touches[0].clientY - r.top) / r.height < 528 / 960; };
+    cv.addEventListener('touchstart', e => { if (e.touches.length === 2 && inBattle(e)) { pd = dist(e); pz = settings().zoom; } }, { passive: true });
+    cv.addEventListener('touchmove', e => { if (e.touches.length === 2 && pd) { const z = Math.max(0.7, Math.min(1, pz * dist(e) / pd)); settings().zoom = z; setBattleZoom(z); e.preventDefault(); } }, { passive: false });
+    cv.addEventListener('touchend', e => { if (pd && e.touches.length < 2) { pd = 0; save(); zoomChip(); } }, { passive: true }); }
   $('bSpeed').onclick = () => { G.speed = G.speed === 1 ? 2 : G.speed === 2 ? 3 : 1; $('bSpeed').textContent = '×' + G.speed; SFX.click(); };
   $('hMenu').onclick = () => { SFX.click(); pauseMenu(); };
   $('modal').addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
@@ -5301,7 +5330,7 @@ function frame(t) {
     if (G.battle && G.phase === 'battle' && !G.paused) { for (let i = 0; i < G.speed; i++) G.battle.update(dt); }
     const b = G.battle || G.battlePreview;
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, 540, 528); ctx.clip();
-    if (b) { if (!G.battle && G.phase === 'prep' && !G.paused) { b.time += dt; } b.draw(ctx); if (G.phase === 'prep') drawPrepArmy(ctx, b, dt); }
+    if (b) { if (!G.battle && G.phase === 'prep' && !G.paused) { b.time += dt; } b.draw(ctx); if (G.phase === 'prep') { ctx.save(); applyBattleZoom(ctx); drawPrepArmy(ctx, b, dt); ctx.restore(); } }
     ctx.restore();
     // máquina
     if (G.machine) {
