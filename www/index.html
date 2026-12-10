@@ -2995,6 +2995,9 @@ class Battle {
     let target = this.armyX - BW * 0.38;
     const front = heroes.length ? Math.max(...heroes.map(h => h.x)) : this.armyX;
     target = Math.max(target, front - BW * 0.66);
+    // enemigos atacando por la espalda: la cámara retrocede para enseñarlos (sin perder de vista a la primera figura)
+    let backX = Infinity; for (const e of this.units) if (e.side === 'e' && e.alive && e.x < this.armyX - 20) backX = Math.min(backX, e.x);
+    if (backX < Infinity) target = Math.min(target, Math.max(backX - 60, front - BW + 80));
     this.camX += (target - this.camX) * Math.min(1, dt * 3);
 
     // apagones (Neo-Ciudad)
@@ -4588,7 +4591,7 @@ function startBattle() {
   G.battle = new Battle(world(), G.level, heroes, {
     hearts: () => R.hearts,
     onKill: (u) => {
-      R.kills++; mission('kills'); if (u.boss || u.mini) mission('boss'); R.tickets += u.boss ? 12 : u.mini ? 6 : u.elite ? 3 : 1; R.score += u.boss ? 1000 : u.mini ? 400 : u.elite ? 30 : 10;
+      R.kills++; mission('kills'); if (u.boss || u.mini) mission('boss'); if (u.boss || u.mini || u.elite) R.tickets += u.boss ? 12 : u.mini ? 6 : 3; else { R.killFrac = (R.killFrac || 0) + 1; if (R.killFrac >= 2) { R.killFrac = 0; R.tickets++; } } // monstruo normal: 1 ticket cada 2 (con las oleadas sobraban) R.score += u.boss ? 1000 : u.mini ? 400 : u.elite ? 30 : 10;
       const b = G.meta.bestiary[u.def.id] || (G.meta.bestiary[u.def.id] = { kills: 0 }); b.kills++;
       updateHUD();
     },
